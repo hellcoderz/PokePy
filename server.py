@@ -23,6 +23,7 @@ from pydantic_ai.providers.google import GoogleProvider
 import base64
 import email
 from bs4 import BeautifulSoup
+from poke_agent import PokeAgent
 
 load_dotenv()
 
@@ -261,6 +262,45 @@ async def google_callback(request: Request, code: str = None, state: str = None)
 async def chat_page(request: Request):
     """Chat interface page"""
     return templates.TemplateResponse("chat.html", {"request": request})
+
+@app.post("/api/chat/agent", response_model=APIChatResponse)
+async def api_chat_agent(request: Request):
+    """API endpoint for chat using Google session/cookies"""
+    # Get session from cookies or headers
+    session_id = request.cookies.get("session_id")
+    
+    if not session_id or session_id not in sessions:
+        raise HTTPException(status_code=401, detail="No valid Google session found")
+    
+    session = sessions[session_id]
+    if not session.get("authenticated"):
+        raise HTTPException(status_code=401, detail="Not authenticated with Google")
+    
+    # Get user credentials from Google OAuth
+    if session_id not in user_credentials:
+        raise HTTPException(status_code=401, detail="Google credentials not found")
+    
+    credentials = user_credentials[session_id]
+    
+    # Get message from request body
+    try:
+        body = await request.json()
+        message = body.get("message", "")
+    except:
+        raise HTTPException(status_code=400, detail="Invalid request body")
+    
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required")
+    
+    try:
+        poke_agent = PokeAgent(credentials, session_id)
+        print(f"Running agent with message: {message}")
+        response_text = poke_agent.run(message)
+        
+        return APIChatResponse(response=response_text, session_id=session_id)
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error generating response: {str(e)}")
 
 @app.post("/api/chat/google", response_model=APIChatResponse)
 async def api_chat_google(request: Request):
